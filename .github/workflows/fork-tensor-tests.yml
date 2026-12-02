@@ -1,0 +1,138 @@
+name: Fork tensor tests
+
+# Fork only, never upstream. The tensor I/O tests need a writable temp
+# directory, so they are not labelled ci_portable and upstream CI does not
+# run them. This job runs them by name. On a branch based on main, the
+# portable test jobs of ci-tests.yml also build and test every platform.
+
+on:
+  push:
+    branches: ["*-ci"]
+
+permissions:
+  contents: read
+  actions: write
+  packages: write
+
+jobs:
+  tensor_fedora:
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:44
+    name: "Tensor I/O tests (Fedora 44)"
+
+    steps:
+      - name: Enable copr
+        run: |
+          dnf install -y dnf-plugins-core
+          dnf copr enable -y ranjithshegde/spirv-cross
+          dnf copr enable -y ranjithshegde/asio-standalone
+
+      - name: Install build dependencies
+        run: |
+          dnf install -y \
+            @development-tools \
+            llvm llvm-devel llvm-libs \
+            clang clang-devel \
+            cmake \
+            pkgconfig \
+            glm-devel \
+            eigen3-devel \
+            spirv-headers-devel \
+            spirv-cross-devel \
+            spirv-tools-devel \
+            vulkan-headers \
+            vulkan-loader \
+            vulkan-loader-devel \
+            vulkan-tools \
+            vulkan-validation-layers \
+            ffmpeg-free-devel \
+            assimp-devel \
+            alembic-devel \
+            tbb-devel \
+            gtest-devel \
+            glslc \
+            libshaderc-devel \
+            hidapi-devel \
+            asio-standalone \
+            utf8proc-devel \
+            freetype-devel \
+            fontconfig-devel \
+            json-devel \
+            pugixml-devel \
+            libzstd-devel \
+            ninja-build \
+            mold \
+            wayland-devel \
+            wayland-protocols-devel \
+            libxkbcommon-devel \
+            pipewire-devel \
+            alsa-lib-devel \
+            dbus-devel \
+            ccache \
+            git
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Compiler cache
+        uses: ./.github/actions/ccache
+        with:
+          platform: fedora
+
+      - name: Configure
+        run: cmake --preset linux-test
+
+      - name: Build
+        run: cmake --build --preset linux-test
+
+      - name: Tensor I/O tests
+        shell: bash
+        run: |
+          set -o pipefail
+          ctest --preset linux-test -R '^io/.*Tensor|^io/IOManagerTorch' --no-tests=error -V 2>&1 | tee tensor.log
+          if grep -aq '\[  SKIPPED \]' tensor.log; then
+            grep -a '\[  SKIPPED \]' tensor.log | sort -u
+            exit 1
+          fi
+
+  test_arch:
+    if: ${{ !contains(github.ref_name, 'develop') }}
+    uses: ./.github/workflows/build-linux-arch.yml
+    with:
+      version: "ci-${{ github.run_number }}"
+      clean_version: "0.0.0"
+      preset: linux-check
+      test_preset: linux-test
+      run_tests: true
+      create_distribution: false
+      artifact_name: ci-tests-arch
+      distribution_name: linux-arch
+      os_display_name: Arch Linux
+
+  test_macos:
+    if: ${{ !contains(github.ref_name, 'develop') }}
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      version: "ci-${{ github.run_number }}"
+      clean_version: "0.0.0"
+      preset: macos-check
+      test_preset: macos-test
+      run_tests: true
+      create_distribution: false
+
+  test_windows:
+    if: ${{ !contains(github.ref_name, 'develop') }}
+    uses: ./.github/workflows/build-windows.yml
+    with:
+      version: "ci-${{ github.run_number }}"
+      clean_version: "0.0.0"
+      preset: windows-check
+      test_preset: windows-check-test
+      run_tests: true
+      create_distribution: false
+      artifact_name: ci-tests-windows
+      distribution_name: windows-x64
+      os_display_name: Windows
